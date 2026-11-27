@@ -1,0 +1,139 @@
+{
+  "id": "HmeWf0Label00000",
+  "name": "HME WF0 · Siapkan Label Gmail",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "77d617b6-ceb6-5e0f-b7f3-813fc26c0796",
+      "name": "Jalankan Sekali",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "label",
+        "operation": "getAll",
+        "returnAll": true
+      },
+      "id": "94988c30-32bc-57b7-b531-131bd6252933",
+      "name": "Ambil Label",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        220,
+        0
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "hmeCredGmail0001",
+          "name": "Gmail HME"
+        }
+      },
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// ===================== HME LIB (bersama) =====================\n// Dibangkitkan dari workflows/src/lib.js oleh scripts/build_workflows.py.\n// JANGAN edit di n8n — edit file sumbernya lalu build & import ulang.\nconst HME_TZ = 'Asia/Jakarta';\n\nfunction s(v) { return v === null || v === undefined ? '' : String(v).trim(); }\nfunction asBool(v) {\n  if (v === true) return true;\n  if (v === false || v === null || v === undefined) return false;\n  if (typeof v === 'number') return v !== 0;\n  const t = String(v).trim().toLowerCase();\n  return ['true', 'ya', 'yes', 'y', '1', 'v', 'x', '✓', '✔', 'benar'].includes(t);\n}\nfunction hmeNow() { return DateTime.now().setZone(HME_TZ); }\nfunction hmeToday() { return hmeNow().toFormat('yyyy-MM-dd'); }\nfunction hmeTimestamp() { return hmeNow().toFormat('yyyy-MM-dd HH:mm:ss'); }\nfunction serialToISO(n) {\n  const ms = Math.round((Number(n) - 25569) * 86400000);\n  return DateTime.fromMillis(ms, { zone: 'UTC' }).toFormat('yyyy-MM-dd');\n}\n// Mengembalikan 'yyyy-MM-dd' atau '' (menerima serial Sheets, ISO, atau dd/mm/yyyy)\nfunction asDate(v) {\n  if (v === null || v === undefined || v === '') return '';\n  if (typeof v === 'number' && isFinite(v)) return v > 20000 && v < 80000 ? serialToISO(v) : '';\n  const t = String(v).trim();\n  let m = t.match(/^(\\d{4})-(\\d{1,2})-(\\d{1,2})/);\n  if (m) return `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`;\n  m = t.match(/^(\\d{1,2})[\\/.\\-](\\d{1,2})[\\/.\\-](\\d{4})/);\n  if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;\n  if (/^\\d+(\\.\\d+)?$/.test(t)) return asDate(Number(t));\n  return '';\n}\nfunction fmtTgl(iso) { return iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : ''; }\nfunction addWorkdays(iso, n) {\n  let d = DateTime.fromISO(iso, { zone: 'UTC' });\n  let k = 0;\n  while (k < n) { d = d.plus({ days: 1 }); if (d.weekday <= 5) k++; }\n  return d.toFormat('yyyy-MM-dd');\n}\nfunction prevWorkday(iso) {\n  let d = DateTime.fromISO(iso, { zone: 'UTC' }).minus({ days: 1 });\n  while (d.weekday > 5) d = d.minus({ days: 1 });\n  return d.toFormat('yyyy-MM-dd');\n}\nfunction daysBetween(a, b) {\n  return Math.round(DateTime.fromISO(b, { zone: 'UTC' }).diff(DateTime.fromISO(a, { zone: 'UTC' }), 'days').days);\n}\nfunction esc(t) {\n  return s(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\n}\nfunction jsonOf(items) { return (items || []).map((i) => (i && i.json ? i.json : i || {})); }\n\n// ---------- Config ----------\nfunction hmeConfig(items) {\n  const c = {};\n  for (const j of jsonOf(items)) { const k = s(j.Key); if (k) c[k] = j.Value === undefined ? '' : j.Value; }\n  return {\n    raw: c,\n    str: (k, d = '') => (s(c[k]) !== '' ? s(c[k]) : d),\n    bool: (k, d = false) => (s(c[k]) === '' ? d : asBool(c[k])),\n    int: (k, d = 0) => { const n = parseInt(s(c[k]), 10); return isNaN(n) ? d : n; },\n  };\n}\nfunction parseRange(txt, defA, defB) {\n  const m = s(txt).match(/(\\d+(?:[.,]\\d+)?)\\s*-\\s*(\\d+(?:[.,]\\d+)?)/);\n  if (!m) return [defA, defB];\n  return [parseFloat(m[1].replace(',', '.')), parseFloat(m[2].replace(',', '.'))];\n}\nfunction parseJam(txt) { // '09:00-15:00' -> [540, 900] (menit)\n  const m = s(txt).match(/(\\d{1,2})[:.](\\d{2})\\s*-\\s*(\\d{1,2})[:.](\\d{2})/);\n  if (!m) return [540, 900];\n  return [Number(m[1]) * 60 + Number(m[2]), Number(m[3]) * 60 + Number(m[4])];\n}\nfunction parseKuota(txt) { // '1:10,2:20' -> [[1,10],[2,20]]\n  const out = [];\n  for (const part of s(txt).split(/[,;]/)) {\n    const m = part.match(/(\\d+)\\s*:\\s*(\\d+)/);\n    if (m) out.push([Number(m[1]), Number(m[2])]);\n  }\n  out.sort((a, b) => a[0] - b[0]);\n  return out.length ? out : [[1, 10], [2, 20], [3, 30], [4, 40]];\n}\nfunction kuotaUntukMinggu(list, week) {\n  let q = list[0][1];\n  for (const [w, n] of list) if (week >= w) q = n;\n  return q;\n}\n\n// ---------- Kontak (§6.2) ----------\nconst RE_NUM_SRC = '[+(]{0,2}[0-9][0-9\\\\s\\\\-.()]*[0-9]';\nfunction classifyNumber(raw) {\n  const d = s(raw).replace(/[^0-9]/g, '');\n  if (d.length < 5) return null;\n  let rest;\n  if (d.startsWith('62') && d.length >= 10) rest = d.slice(2);\n  else if (d.startsWith('0')) rest = d.slice(1);\n  else rest = d;\n  if (rest.startsWith('0')) rest = rest.slice(1);\n  if (/^8[1-9]/.test(rest) && rest.length >= 9 && rest.length <= 12) return { type: 'mobile', value: '62' + rest }; // 0800 = bebas pulsa\n  if (d.startsWith('0') && d.length < 9) return null; // potongan nomor (mis. '082122/...')\n  if (!d.startsWith('0') && !d.startsWith('62') && d.length === 6) return null; // potongan, bukan hotline 5 digit\n  if (d.length > 15) return null;\n  return { type: 'office', value: d };\n}\n// Pisahkan dua nomor yang hanya dipisah spasi (\"0811xxx 0812xxx\") -> [{text, end}]\nfunction splitMerged(raw) {\n  const toks = [];\n  const re = /\\S+/g;\n  let m;\n  while ((m = re.exec(raw))) toks.push({ t: m[0], a: m.index, b: m.index + m[0].length });\n  const groups = [];\n  let cur = null;\n  for (const tk of toks) {\n    if (cur) {\n      const digits = raw.slice(cur.a, cur.b).replace(/[^0-9]/g, '').length;\n      if ((digits >= 9 && /^[+(]*(0|62|\\+)/.test(tk.t)) || (digits >= 5 && /^[+(]*(08|628)/.test(tk.t))) {\n        groups.push(cur); cur = { a: tk.a, b: tk.b }; continue;\n      }\n      cur.b = tk.b;\n    } else cur = { a: tk.a, b: tk.b };\n  }\n  if (cur) groups.push(cur);\n  return groups.map((g) => ({ text: raw.slice(g.a, g.b), end: g.b }));\n}\n// Pecah nomor yang menempel tanpa pemisah, mis. '02150000789085500008444' -> ['02150000789','085500008444']\nfunction splitGlued(d) {\n  const acc = [];\n  const dfs = (i) => {\n    if (i === d.length) return true;\n    if (!(d[i] === '0' || d.startsWith('62', i))) return false;\n    for (let len = 13; len >= 9; len--) {\n      if (i + len > d.length) continue;\n      const nxt = i + len;\n      if (nxt < d.length && !(d[nxt] === '0' || d.startsWith('62', nxt))) continue;\n      const p = d.slice(i, nxt);\n      const c = classifyNumber(p);\n      if (!c) continue;\n      acc.push(p);\n      if (dfs(nxt)) return true;\n      acc.pop();\n    }\n    return false;\n  };\n  return dfs(0) ? acc : [];\n}\nfunction normalizeMobile(raw) {\n  const c = classifyNumber(raw);\n  return c && c.type === 'mobile' ? c.value : '';\n}\nfunction balancedParen(text, start) { // text[start] === '('\n  let depth = 0;\n  for (let i = start; i < text.length; i++) {\n    if (text[i] === '(') depth++;\n    else if (text[i] === ')') { depth--; if (depth === 0) return text.slice(start + 1, i); }\n  }\n  return text.slice(start + 1);\n}\nconst BAD_NAME = /\\b(whatsapp|wa|cs|hunting|hotline|call ?cent(er|re)|customer|service|kantor|office|fax|ext|form|hubungi|marketing|admin|humas|cabang|atau|data lama|nomor|telp|telepon|pusat|bagian|divisi|dept|departemen|info|sales|support|plasa|plaza|sekretariat)\\b|\\.(com|co|id|org|net)\\b|https?:|www\\./i;\nconst RE_ANGKATAN = /\\b(EL|EP|ET|EB|EI|II|IF|TF|FI|MS|TI|STI|STEI)\\s*['’`]?\\s*[0-9]{2}(\\s*-?\\s*an)?\\b/gi;\nfunction cleanName(raw) {\n  let t = s(raw);\n  t = t.split(/\\s[–—-]\\s|;|,|\\s\\/\\s/)[0];\n  t = t.replace(/\\([^()]*\\)/g, ' ').replace(/[()]/g, ' ');\n  t = t.replace(RE_ANGKATAN, ' ');\n  t = t.replace(/\\b(alumni|nomor|hp|whatsapp)\\b.*$/i, '');\n  t = t.replace(/\\s+atau\\s*$/i, '').replace(/^\\s*atau\\s+/i, '');\n  t = t.replace(/[^A-Za-zÀ-ɏ'’.\\s\\-]/g, ' ').replace(/\\s+/g, ' ').trim();\n  t = t.replace(/^[\\s.\\-'’]+|[\\s\\-'’]+$/g, '');\n  if (!/[A-Za-z]{2,}/.test(t) || !/[A-Z]/.test(t)) return ''; // nama selalu berhuruf kapital\n  if (BAD_NAME.test(t)) return '';\n  if (t.split(' ').length > 6) return '';\n  return t;\n}\nfunction nameAfter(line, idx) {\n  let rest = line.slice(idx);\n  // lewati pemisah dan nomor-nomor lain dalam satu kelompok, mis. \"0811.., 0812.. (Nama)\"\n  const skip = new RegExp('^(?:[\\\\s,)]|ext\\\\.?\\\\s*[0-9]+|' + RE_NUM_SRC + ')*', 'i');\n  rest = rest.replace(skip, '');\n  if (!rest.startsWith('(')) return '';\n  return cleanName(balancedParen(rest, 0));\n}\nfunction parseKontak(text) {\n  const res = { mobiles: [], offices: [], nama: '' };\n  for (const line of s(text).split(/\\r?\\n/)) {\n    if (/kontak lain\\s*:?\\s*$/i.test(line.trim())) continue;\n    const re = new RegExp(RE_NUM_SRC, 'g');\n    let m;\n    while ((m = re.exec(line))) {\n      for (const g of splitMerged(m[0])) {\n        const digits = g.text.replace(/[^0-9]/g, '');\n        const parts = digits.length > 13 ? splitGlued(digits) : [g.text];\n        for (const part of parts) {\n          const c = classifyNumber(part);\n          if (!c) continue;\n          if (c.type === 'mobile') {\n            if (!res.mobiles.includes(c.value)) {\n              res.mobiles.push(c.value);\n              if (res.mobiles.length === 1) res.nama = nameAfter(line, m.index + g.end);\n            }\n          } else if (!res.offices.includes(c.value)) res.offices.push(c.value);\n        }\n      }\n    }\n  }\n  return res;\n}\nfunction parseEmails(text) {\n  const out = [];\n  const re = /[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}/g;\n  let m;\n  while ((m = re.exec(s(text)))) {\n    const e = m[0].toLowerCase().replace(/\\.+$/, '');\n    if (!out.includes(e)) out.push(e);\n  }\n  return out;\n}\n\n// ---------- Aturan bisnis (§6.1, §6.3) ----------\nfunction decideKanal(nomorWA, emailTujuan, offices, kanalPrioritas) {\n  const hp = !!s(nomorWA), em = !!s(emailTujuan);\n  if (hp && em) return s(kanalPrioritas).toLowerCase() === 'email' ? 'Email' : 'WA';\n  if (hp) return 'WA';\n  if (em) return 'Email';\n  if (offices && offices.length) return 'Telepon';\n  return 'Tidak ada kontak';\n}\nfunction decideSegmen(row) {\n  if (/^ya/i.test(s(row['Alumni HME']))) return 'alumni';\n  if (s(row['Riwayat Sponsor HME'])) return 'mitra_lama';\n  return 'umum';\n}\nfunction isTidakAktif(row) { return s(row.Prioritas).toLowerCase() === 'tidak aktif'; }\nfunction isP1(row) { return s(row.Prioritas) === '1'; }\nfunction initialStatus(row) {\n  if (asBool(row['Jangan Otomatis']) || isTidakAktif(row)) return 'Dilewati';\n  if (isP1(row)) return 'Manual (P1)';\n  return 'Belum disiapkan';\n}\nconst RE_HONOR = /^(pak|bapak|bpk|bu|ibu|kak|kakak|mba|mbak|mas)\\b/i;\nfunction namaKontakBersih(nama) { const n = s(nama); return n === '-' ? '' : n; }\nfunction makeSapaan(nama, perusahaan) {\n  const n = namaKontakBersih(nama);\n  if (!n) return `Bapak/Ibu tim ${s(perusahaan)}`;\n  if (RE_HONOR.test(n)) return n;\n  return `Bapak/Ibu ${n}`;\n}\nfunction makeSapaanSingkat(nama) {\n  const n = namaKontakBersih(nama).toLowerCase();\n  if (/^(pak|bapak|bpk)\\b/.test(n)) return 'Bapak';\n  if (/^(bu|ibu)\\b/.test(n)) return 'Ibu';\n  if (/^(kak|kakak)\\b/.test(n)) return 'Kakak';\n  if (/^(mba|mbak)\\b/.test(n)) return 'Mbak';\n  if (/^mas\\b/.test(n)) return 'Mas';\n  return 'Bapak/Ibu';\n}\nfunction waktuSapa(dt) { const h = dt.hour; return h < 11 ? 'pagi' : h < 15 ? 'siang' : 'sore'; }\nfunction gelombangRank(g) { const t = s(g).toLowerCase(); return t === '1' ? 0 : t === '2' ? 1 : t === 'cadangan' ? 2 : 3; }\nfunction noUrut(row) { const n = parseFloat(s(row.No).replace(/[^0-9.]/g, '')); return isNaN(n) ? 1e9 : n; }\nfunction urutAntrean(a, b) { return gelombangRank(a.Gelombang) - gelombangRank(b.Gelombang) || noUrut(a) - noUrut(b); }\nfunction teamKey(t) { const m = s(t).match(/tim\\s*(\\d+)/i); return m ? 'tim' + m[1] : s(t).toLowerCase(); }\nfunction timPendek(t) { const m = s(t).match(/tim\\s*(\\d+)/i); return m ? 'Tim ' + m[1] : s(t) || 'Tanpa Tim'; }\nfunction labelTim(t) { return 'Sponsor/' + timPendek(t); }\n\n// ---------- Template (§5.3, §8) ----------\nfunction hmeTemplates(items) {\n  const t = {};\n  for (const j of jsonOf(items)) { const k = s(j.Kode).toLowerCase(); if (k) t[k] = { kode: k, subjek: s(j.Subjek), isi: j.Isi === undefined ? '' : String(j.Isi) }; }\n  return t;\n}\nfunction kanalPrefix(kanal) { const k = s(kanal).toLowerCase(); return k === 'email' ? 'email' : k === 'telepon' ? 'telepon' : 'wa'; }\nfunction pickTemplate(tpls, kanal, segmen) {\n  const p = kanalPrefix(kanal);\n  return tpls[`${p}_${s(segmen) || 'umum'}`] || tpls[`${p}_umum`] || null;\n}\nfunction renderTemplate(text, vars) {\n  const lines = String(text || '').replace(/\\r\\n/g, '\\n').split('\\n');\n  const out = [];\n  for (const line of lines) {\n    const only = line.trim().match(/^\\{\\{\\s*([a-z_]+)\\s*\\}\\}$/);\n    if (only && Object.prototype.hasOwnProperty.call(vars, only[1]) && s(vars[only[1]]) === '') continue;\n    out.push(line.replace(/\\{\\{\\s*([a-z_]+)\\s*\\}\\}/g, (m, k) => (Object.prototype.hasOwnProperty.call(vars, k) ? String(vars[k] === null || vars[k] === undefined ? '' : vars[k]) : m)));\n  }\n  return out.join('\\n').replace(/[ \\t]+\\n/g, '\\n').replace(/[ \\t]+$/g, '').replace(/\\n{3,}/g, '\\n\\n').trim();\n}\nfunction adaPlaceholder(text, kecuali) {\n  const re = /\\{\\{\\s*([a-z_]+)\\s*\\}\\}/g;\n  let m;\n  while ((m = re.exec(s(text)))) if (!(kecuali || []).includes(m[1])) return true;\n  return false;\n}\n\n// ---------- Anggota (§5.2) ----------\nfunction hmeAnggota(items) {\n  const byNama = {}, list = [], ketua = {};\n  let kadiv = null;\n  for (const j of jsonOf(items)) {\n    const nama = s(j.Nama);\n    if (!nama) continue;\n    const a = {\n      nama, namaLengkap: s(j['Nama Lengkap']) || nama, peran: s(j.Peran), tim: s(j.Tim),\n      jabatan: s(j.Jabatan), email: s(j.Email).toLowerCase(), aktif: s(j.Aktif) === '' ? true : asBool(j.Aktif),\n    };\n    if (!a.jabatan) a.jabatan = /kadiv/i.test(a.peran) ? 'Kepala Divisi Ekstrakampus' : /staf/i.test(a.peran) ? 'Staf Divisi Ekstrakampus' : 'Divisi Ekstrakampus';\n    byNama[nama.toLowerCase()] = a;\n    list.push(a);\n    if (/staf/i.test(a.peran) && a.tim) ketua[teamKey(a.tim)] = a;\n    if (/kadiv/i.test(a.peran)) kadiv = a;\n  }\n  return { byNama, list, ketua, kadiv, get: (n) => byNama[s(n).toLowerCase()] || null };\n}\n\n// ---------- Link WA (WF3) ----------\nfunction hmeUtf8(str) {\n  const out = [];\n  for (const ch of String(str)) {\n    const c = ch.codePointAt(0);\n    if (c < 0x80) out.push(c);\n    else if (c < 0x800) out.push(0xc0 | (c >> 6), 0x80 | (c & 63));\n    else if (c < 0x10000) out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));\n    else out.push(0xf0 | (c >> 18), 0x80 | ((c >> 12) & 63), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));\n  }\n  return out;\n}\nfunction hmeSha256(bytes) {\n  const K = [0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2];\n  let H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];\n  const msg = bytes.slice();\n  const bitLen = bytes.length * 8;\n  msg.push(0x80);\n  while (msg.length % 64 !== 56) msg.push(0);\n  const hi = Math.floor(bitLen / 0x100000000), lo = bitLen >>> 0;\n  msg.push((hi >>> 24) & 255, (hi >>> 16) & 255, (hi >>> 8) & 255, hi & 255, (lo >>> 24) & 255, (lo >>> 16) & 255, (lo >>> 8) & 255, lo & 255);\n  const W = new Array(64);\n  for (let i = 0; i < msg.length; i += 64) {\n    for (let t = 0; t < 16; t++) W[t] = (msg[i + 4 * t] << 24) | (msg[i + 4 * t + 1] << 16) | (msg[i + 4 * t + 2] << 8) | msg[i + 4 * t + 3];\n    for (let t = 16; t < 64; t++) {\n      const x = W[t - 15], y = W[t - 2];\n      const s0 = ((x >>> 7) | (x << 25)) ^ ((x >>> 18) | (x << 14)) ^ (x >>> 3);\n      const s1 = ((y >>> 17) | (y << 15)) ^ ((y >>> 19) | (y << 13)) ^ (y >>> 10);\n      W[t] = (W[t - 16] + s0 + W[t - 7] + s1) | 0;\n    }\n    let [a, b, c, d, e, f, g, h] = H;\n    for (let t = 0; t < 64; t++) {\n      const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));\n      const ch = (e & f) ^ (~e & g);\n      const t1 = (h + S1 + ch + K[t] + W[t]) | 0;\n      const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));\n      const maj = (a & b) ^ (a & c) ^ (b & c);\n      const t2 = (S0 + maj) | 0;\n      h = g; g = f; f = e; e = (d + t1) | 0; d = c; c = b; b = a; a = (t1 + t2) | 0;\n    }\n    H = [(H[0] + a) | 0, (H[1] + b) | 0, (H[2] + c) | 0, (H[3] + d) | 0, (H[4] + e) | 0, (H[5] + f) | 0, (H[6] + g) | 0, (H[7] + h) | 0];\n  }\n  const out = [];\n  for (const v of H) out.push((v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255);\n  return out;\n}\nfunction hmacSha256Hex(key, msg) {\n  let k = hmeUtf8(key);\n  if (k.length > 64) k = hmeSha256(k);\n  while (k.length < 64) k.push(0);\n  const inner = hmeSha256(k.map((b) => b ^ 0x36).concat(hmeUtf8(msg)));\n  return hmeSha256(k.map((b) => b ^ 0x5c).concat(inner)).map((b) => b.toString(16).padStart(2, '0')).join('');\n}\nfunction hmacToken(id, secret) { return hmacSha256Hex(secret, s(id)).slice(0, 16); }\nfunction linkSecret() { try { return s($env.HME_LINK_SECRET); } catch (e) { return ''; } }\nfunction waDirectLink(nomor, text) { return `https://wa.me/${s(nomor)}${text ? '?text=' + encodeURIComponent(text) : ''}`; }\nfunction waTrackerLink(base, id, secret) { return `${s(base).replace(/\\/+$/, '')}/webhook/wa?id=${encodeURIComponent(s(id))}&t=${hmacToken(id, secret)}`; }\n// Link yang dibagikan ke anggota: pelacak jika BASE_URL_PELACAK + secret ada, selain itu wa.me langsung.\nfunction linkWA(cfg, row, secret, now) {\n  const test = cfg.bool('TEST_MODE', true);\n  const nomor = test ? normalizeMobile(cfg.str('TEST_WA')) : normalizeMobile(row['Nomor WA']);\n  if (!nomor || !s(row.ID)) return '';\n  const base = cfg.str('BASE_URL_PELACAK');\n  if (base && secret) return waTrackerLink(base, row.ID, secret);\n  const text = renderTemplate(row['Draft Pesan'], { waktu: waktuSapa(now || hmeNow()) });\n  return waDirectLink(nomor, text);\n}\n// ---------- HTML email ----------\nfunction fmtRp(n) { const v = Math.round(Number(n) || 0); return 'Rp' + String(Math.abs(v)).replace(/\\B(?=(\\d{3})+(?!\\d))/g, '.'); }\nfunction tabel(head, rows) {\n  const th = head.map((h) => `<th style=\"text-align:left;border-bottom:2px solid #93c47d;padding:4px 8px;white-space:nowrap\">${esc(h)}</th>`).join('');\n  const tr = rows.map((r) => `<tr>${r.map((c) => `<td style=\"border-bottom:1px solid #eee;padding:4px 8px;vertical-align:top\">${c}</td>`).join('')}</tr>`).join('');\n  return `<table style=\"border-collapse:collapse;font-size:13px;margin:4px 0 12px\">${th ? `<tr>${th}</tr>` : ''}${tr}</table>`;\n}\nfunction emailHtml(judul, isi) {\n  return `<div style=\"font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#222;max-width:760px\">`\n    + `<h2 style=\"font-size:18px;margin:0 0 12px\">${esc(judul)}</h2>${isi}`\n    + `<p style=\"color:#888;font-size:12px;margin-top:24px\">Dikirim otomatis oleh n8n Sponsorship HME ITB. Jangan membalas email ini.</p></div>`;\n}\nfunction logItem(wf, row, event, detail, test) {\n  return { _op: 'log', Timestamp: hmeTimestamp(), Workflow: wf, ID: s(row && row.ID), Company: s(row && row.Company), Event: (test ? '[TEST] ' : '') + event, Detail: s(detail).slice(0, 1000) };\n}\n// =================== AKHIR HME LIB ===================\n\nconst SHEET_URL = 'https://docs.google.com/spreadsheets/d/GANTI_DENGAN_ID_SPREADSHEET/edit';\n\n// WF0 — label Gmail yang dipakai WF2/WF4; hanya yang belum ada yang dibuat\nconst ada = new Set(jsonOf($('Ambil Label').all()).map((l) => s(l.name).toLowerCase()));\nconst perlu = ['Sponsor', 'Sponsor/Tim 1', 'Sponsor/Tim 2', 'Sponsor/Tim 3', 'Sponsor/Tim 4', 'Sponsor/Tim 5', 'Sponsor/Tim 6', 'Sponsor/Tanpa Tim', 'Sponsor/Belum Terpetakan'];\nreturn perlu.filter((n) => !ada.has(n.toLowerCase())).map((name) => ({ json: { name } }));\n"
+      },
+      "id": "bf2c312c-7fb5-5680-b447-ef721a24b646",
+      "name": "Label yang Belum Ada",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "label",
+        "operation": "create",
+        "name": "={{ $json.name }}",
+        "options": {}
+      },
+      "id": "8cebf74f-a955-59c2-8347-e1f311adb173",
+      "name": "Buat Label",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        0
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "hmeCredGmail0001",
+          "name": "Gmail HME"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "content": "## WF0 · Siapkan Label Gmail\nJalankan **sekali** setelah kredensial Gmail HME tersambung.\nMembuat label `Sponsor/Tim 1–6`, `Sponsor/Tanpa Tim`, `Sponsor/Belum Terpetakan` yang dipakai WF2 & WF4.",
+        "width": 520,
+        "height": 200
+      },
+      "id": "5a46c830-8fbb-591f-92ae-1713d698dac0",
+      "name": "Catatan 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -260
+      ]
+    }
+  ],
+  "connections": {
+    "Jalankan Sekali": {
+      "main": [
+        [
+          {
+            "node": "Ambil Label",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ambil Label": {
+      "main": [
+        [
+          {
+            "node": "Label yang Belum Ada",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Label yang Belum Ada": {
+      "main": [
+        [
+          {
+            "node": "Buat Label",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Jakarta",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": "HmeWfErrHandler0"
+  },
+  "active": false,
+  "pinData": {},
+  "tags": [],
+  "meta": {
+    "templateCredsSetupCompleted": true
+  }
+}

@@ -1,0 +1,28 @@
+services:
+  n8n:
+    image: n8nio/n8n
+    container_name: n8n
+    restart: unless-stopped
+    ports:
+      - "5678:5678"
+    environment:
+      - GENERIC_TIMEZONE=Asia/Jakarta
+      - TZ=Asia/Jakarta
+      - N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS=true
+      # URL publik n8n (dipakai untuk webhook WF3). Lokal cukup http://localhost:5678/
+      - WEBHOOK_URL=${WEBHOOK_URL:-http://localhost:5678/}
+      # Workflow HME membaca HME_LINK_SECRET & HME_EMAIL_KADIV lewat $env
+      - N8N_BLOCK_ENV_ACCESS_IN_NODE=false
+      - HME_LINK_SECRET=${HME_LINK_SECRET:-}
+      - HME_EMAIL_KADIV=${HME_EMAIL_KADIV:-}
+      # Node Read/Write Files hanya boleh menyentuh folder ini (vault Obsidian + bawaan n8n)
+      - N8N_RESTRICT_FILE_ACCESS_TO=/home/node/obsidian;/home/node/.n8n-files
+    volumes:
+      - n8n_data:/home/node/.n8n
+      # JSON workflow untuk diimpor lewat CLI (lihat docs/SETUP.md)
+      - ./workflows:/home/node/hme/workflows:ro
+      # Vault Obsidian (WF8 menulis catatan sponsor ke sini)
+      - ${OBSIDIAN_VAULT:-../Obsidian/HME}:/home/node/obsidian
+
+volumes:
+  n8n_data:

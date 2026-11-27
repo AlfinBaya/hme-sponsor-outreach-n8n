@@ -1,0 +1,17 @@
+# Data pribadi kontak sponsor
+data/
+*.xlsx
+*.xls
+*.csv
+
+# Rahasia & pengaturan pribadi
+.env
+.claude/settings.local.json
+
+# Paket zip untuk dibagikan (scripts/make_package.ps1)
+dist/
+
+# Lain-lain
+__pycache__/
+*.pyc
+.DS_Store
